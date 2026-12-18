@@ -19,7 +19,9 @@ def database():
 
 
 def query(sql, params=()):
-    return database().execute(sql, list(params)).df()
+    # Each query gets its own cursor: visitors run in separate threads, and one
+    # DuckDB connection can only run one query at a time
+    return database().cursor().execute(sql, list(params)).df()
 
 
 # ---- Sidebar: choose an area and a crime type ----

@@ -2,9 +2,11 @@
 
 An ELT pipeline that loads every street-level crime recorded in England and Wales into a DuckDB warehouse, models it in SQL, tests it and serves it through a Streamlit app. It refreshes itself every week with GitHub Actions.
 
-![Refresh crime data](https://github.com/YOUR-USERNAME/YOUR-REPO/actions/workflows/refresh-data.yml/badge.svg)
+[![Refresh crime data](https://github.com/aneeqkakroo/CrimeGrid/actions/workflows/refresh-data.yml/badge.svg)](https://github.com/aneeqkakroo/CrimeGrid/actions/workflows/refresh-data.yml)
 
-**[Open the app →](YOUR-APP-LINK)**
+<!-- App link goes here once the Streamlit app is live:
+**[Open the app →](APP-LINK)**
+-->
 
 ![Screenshot of the app](charts/app.png)
 
@@ -73,7 +75,7 @@ Requires Python 3.13 or later.
 ```bash
 python -m venv .venv
 source .venv/bin/activate
-pip install -r requirements-pipeline.txt streamlit
+pip install -r requirements-pipeline.txt -r requirements.txt
 
 python -m pipeline.run   # full load, about 3 minutes
 python -m pytest -v      # data quality checks
@@ -92,6 +94,7 @@ app.py          Streamlit app
 app_data/       Parquet tables the app reads (refreshed weekly)
 .github/        weekly refresh workflow
 notebooks/      the original Cambridge analysis, built on the police API
+archive/        early scripts that mapped police neighbourhood boundaries
 ```
 
 ## Where it started: bike theft in Cambridge

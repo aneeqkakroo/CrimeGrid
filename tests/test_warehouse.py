@@ -87,6 +87,42 @@ def test_every_level_adds_up_to_the_same_total(con):
     assert len({total for _, total in totals}) == 1, totals
 
 
+def test_population_covers_every_small_area(con):
+    missing = one(con, """
+        SELECT count(*) FROM staging.lsoa_areas
+        WHERE lsoa_code NOT IN (SELECT lsoa_code FROM ref.population)""")
+    assert missing == 0
+    total = one(con, "SELECT sum(population) FROM ref.population")
+    assert 59_000_000 < total < 60_500_000  # Census 2021: 59.6 million in England and Wales
+
+
+def test_every_area_has_a_population(con):
+    assert one(con, "SELECT count(*) FROM mart.areas WHERE NOT population > 0") == 0
+
+
+def test_every_area_except_towns_has_a_map_outline(con):
+    missing = one(con, """
+        SELECT count(*) FROM mart.areas AS a
+        ANTI JOIN mart.boundaries AS b USING (level, area_code)
+        WHERE a.level <> 'Town or city'""")
+    assert missing == 0
+
+
+def test_outcome_groups_add_up(con):
+    grouped = one(con, "SELECT sum(crimes) FROM mart.outcomes_by_month")
+    detailed = one(con, """
+        SELECT sum(crimes) FROM mart.outcomes WHERE outcome <> 'No outcome recorded'""")
+    assert grouped == detailed
+
+
+def test_at_most_one_force_publishes_no_data(con):
+    # Greater Manchester Police publishes nothing to data.police.uk. Another force
+    # going missing would make rates and rankings wrong, so stop the refresh.
+    missing = [row[0] for row in con.execute(
+        "SELECT force FROM staging.forces WHERE NOT has_data").fetchall()]
+    assert len(missing) <= 1, missing
+
+
 @pytest.mark.parametrize("table", APP_TABLES)
 def test_app_files_match_the_warehouse(con, table):
     exported = pd.read_parquet(APP_DATA / f"{table}.parquet")

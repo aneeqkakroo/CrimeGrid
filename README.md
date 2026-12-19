@@ -14,7 +14,13 @@ An ELT pipeline that loads every street-level crime recorded in England and Wale
 
 - Loads **17.8 million crimes** (Nov 2023 to Oct 2026) from the [data.police.uk](https://data.police.uk) bulk archive
 - Places each crime in its **town or city, district, county, region and country** using official ONS lookups
-- Lets anyone explore **4,600+ areas** by crime type: monthly trend, year-on-year change and outcomes
+- Adds **Census 2021 population** and **ONS boundaries**, so areas can be compared per resident and mapped
+- Lets anyone explore **4,600+ areas** by crime type:
+  - monthly trend and a seasonal heatmap, with an optional second area to compare
+  - crime mix per resident, against England and Wales
+  - rankings and a map of every district, county or region by crime rate
+  - latest outcomes, and how outcomes change over time
+- **Detects police forces that publish no data** and leaves them out of rates, rankings and the map
 - Rebuilds, tests and republishes the data **every Monday**, with no manual steps
 
 ## Architecture
@@ -22,12 +28,13 @@ An ELT pipeline that loads every street-level crime recorded in England and Wale
 ```mermaid
 flowchart LR
     A[data.police.uk<br/>monthly archive<br/>1.7 GB zip] -->|HTTP Range requests<br/>~20 MB per month| B
-    O[ONS lookups<br/>ArcGIS REST API] --> B
+    O[ONS lookups + boundaries<br/>ArcGIS REST API] --> B
+    N[Census 2021 population<br/>Nomis API] --> B
     subgraph W [DuckDB warehouse]
         B[raw<br/>as received] --> C[staging<br/>typed + cleaned]
         C --> D[marts<br/>summaries]
     end
-    D -->|Parquet, 2 MB| E[app_data/]
+    D -->|Parquet, 6 MB| E[app_data/]
     E --> F[Streamlit app]
     G[GitHub Actions<br/>weekly] -.->|build, test, commit| W
 ```
@@ -35,9 +42,9 @@ flowchart LR
 | Layer | What it holds | Written in |
 |---|---|---|
 | `raw` | Crime CSVs exactly as published, every column as text, plus a load log | Python |
-| `ref` | ONS lookups: small area → ward → district → county → region | Python |
-| `staging` | Typed, cleaned crimes and an area hierarchy | SQL |
-| `mart` | Crimes by area, month and type, and outcomes by area | SQL |
+| `ref` | ONS lookups (small area → ward → district → county → region, and district → police force), Census 2021 population, map boundaries | Python |
+| `staging` | Typed, cleaned crimes, the area hierarchy, population per area and which forces publish data | SQL |
+| `mart` | Crimes by area, month and type; outcomes, and grouped outcomes by month; areas with population; map outlines | SQL |
 
 ## Engineering decisions
 
@@ -51,11 +58,13 @@ flowchart LR
 
 **Areas from official codes, not coordinates.** Every crime comes with an ONS small-area code (LSOA). Joining that to ONS lookups gives exact, consistent geography with no spatial joins.
 
-**Small, reproducible outputs.** The 1 GB warehouse stays out of Git. The app reads 2 MB of Parquet files, which are byte-identical between runs, so the weekly job only commits when the data actually changes.
+**Finding a police force with no data.** Greater Manchester Police publishes nothing to data.police.uk, so its 2.9 million residents looked almost crime-free: its area shows only the odd crime recorded by neighbouring forces or British Transport Police. Rather than hard-coding the force, the pipeline works out each force's crimes per resident and flags any force below 10% of the national rate. Greater Manchester records 0.8 crimes per 1,000 residents, against at least 190 for every other force. Rates use only residents whose force publishes data, partly covered areas such as the North West show a warning, and the flag clears by itself if the force starts publishing.
+
+**Small, reproducible outputs.** The 1 GB warehouse stays out of Git. The app reads 6 MB of Parquet files, which are byte-identical between runs, so the weekly job only commits when the data actually changes. The app reloads its data whenever those files change, so a refresh never serves last week's numbers.
 
 ## Data quality
 
-`pytest` runs 11 checks after every build, and the weekly job won't publish if any fail:
+`pytest` runs 18 checks after every build, and the weekly job won't publish if any fail:
 
 - no missing months, and the load log matches the loaded rows
 - at least 40 of 44 forces reported in every month
@@ -64,9 +73,13 @@ flowchart LR
 - every area code matches the ONS lookup
 - duplicate crimes stay under 1%
 - every geography level adds up to the same national total
+- every small area has a population, and the total matches the 2021 census
+- every district, county, region and country has a map outline
+- grouped outcomes add up to the detailed ones
+- no more than one police force is missing its data
 - the exported app files match the warehouse
 
-**Found along the way:** crime IDs are **not unique**. Some crimes are published twice in the same month with different outcomes, and Northern Ireland reuses IDs across months. The pipeline counts rows the way police.uk does, and a test makes sure duplicates stay rare.
+**Found along the way:** crime IDs are **not unique**. Some crimes are published twice in the same month with different outcomes, and Northern Ireland reuses IDs across months. The pipeline counts rows the way police.uk does, and a test makes sure duplicates stay rare. A whole police force, Greater Manchester, is also missing (see above).
 
 ## Run it yourself
 
@@ -115,9 +128,11 @@ The pipeline reproduces the same Cambridge figures from the bulk data.
 - **Coverage.** The app covers England and Wales. Northern Ireland's crimes (about 417,000) have no ONS small-area code, and around 250,000 crimes have no location at all, so neither is included.
 - **Recorded crime only.** These are crimes reported to and recorded by the police, which depends on reporting and recording practices, not just how much crime happens.
 - **Rolling window.** Each archive holds 36 months, and the warehouse is rebuilt every week, so the app shows the latest 36 months rather than a growing history.
-- **Counts, not rates.** Areas are compared by number of crimes, not per resident. City centres look high partly because many victims are visitors.
+- **Greater Manchester.** Its police force publishes no data, so its 10 districts have no rates and appear grey on the map.
+- **Rates per resident.** Rates divide crimes by the 2021 census population. City centres look high partly because many victims are visitors, so places with fewer than 10,000 residents, such as the City of London, are left out of rankings.
 
 ## Data sources
 
 - Crime data: [data.police.uk](https://data.police.uk), under the [Open Government Licence v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/)
-- Geography lookups: [ONS Open Geography Portal](https://geoportal.statistics.gov.uk), under the Open Government Licence. Contains OS data © Crown copyright and database right.
+- Geography lookups and boundaries: [ONS Open Geography Portal](https://geoportal.statistics.gov.uk), under the Open Government Licence. Contains OS data © Crown copyright and database right.
+- Population: Census 2021 (TS001, usual residents) from [Nomis](https://www.nomisweb.co.uk), under the Open Government Licence

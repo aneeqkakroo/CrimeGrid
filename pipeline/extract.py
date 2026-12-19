@@ -1,5 +1,6 @@
 """Extract: get data from the police archive and the ONS."""
 import io
+import json
 import re
 import zipfile
 from pathlib import Path
@@ -7,7 +8,7 @@ from pathlib import Path
 import pandas as pd
 import requests
 
-from pipeline.config import ARCHIVE_URL, ONS_URL
+from pipeline.config import ARCHIVE_URL, BOUNDARIES, ONS_URL, POPULATION_URL
 
 session = requests.Session()
 
@@ -103,3 +104,39 @@ def ons_table(name):
             raise RuntimeError(f"{name}: stopped at {len(rows)} of {total} rows")
         rows += [feature["attributes"] for feature in page]
     return pd.DataFrame(rows).drop(columns="ObjectId", errors="ignore")
+
+def population():
+    """Census 2021 usual residents of every small area (LSOA) in England and Wales."""
+    pages = []
+    while True:
+        response = session.get(POPULATION_URL, timeout=120, params={
+            "date": "latest", "geography": "TYPE151",      # TYPE151 = LSOA 2021
+            "c2021_restype_3": 0, "measures": 20100,       # all residents, as a count
+            "select": "geography_code,obs_value",
+            "RecordOffset": sum(len(page) for page in pages)})
+        response.raise_for_status()
+        page = pd.read_csv(io.StringIO(response.text))
+        if page.empty:
+            break
+        pages.append(page)
+    table = pd.concat(pages, ignore_index=True)
+    table.columns = ["lsoa_code", "population"]
+    return table
+
+
+def boundaries():
+    """Area outlines for the map, one row per area, as GeoJSON text."""
+    rows = []
+    for level, (layer, code_column) in BOUNDARIES.items():
+        response = session.get(ONS_URL.format(name=layer), timeout=120, params={
+            "where": "1=1", "outFields": code_column, "f": "geojson",
+            "outSR": 4326, "geometryPrecision": 4,          # 4 decimals is about 10 metres
+            "resultRecordCount": 2000})
+        response.raise_for_status()
+        features = response.json()["features"]
+        if len(features) >= 2000:
+            raise RuntimeError(f"{layer}: more areas than one page holds")
+        rows += [{"layer": level, "area_code": feature["properties"][code_column],
+                  "geometry": json.dumps(feature["geometry"], separators=(",", ":"))}
+                 for feature in features]
+    return pd.DataFrame(rows).sort_values(["layer", "area_code"], ignore_index=True)

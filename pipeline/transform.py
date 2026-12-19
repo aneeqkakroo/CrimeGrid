@@ -1,7 +1,7 @@
 """Transform: run the SQL models, then export small tables for the app."""
 from pipeline.config import APP_DATA, SQL_DIR
 
-APP_TABLES = ["areas", "crimes_by_month", "outcomes"]
+APP_TABLES = ["areas", "crimes_by_month", "outcomes", "outcomes_by_month", "boundaries"]
 
 
 def run_sql(con):

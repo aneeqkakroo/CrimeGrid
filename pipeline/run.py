@@ -6,7 +6,7 @@ then rebuilds the SQL models and the app's tables.
 
 Options:
   --max-months N     load at most N new months (useful for a quick test)
-  --refresh-lookups  download the ONS lookups again
+  --refresh-lookups  download the reference tables (lookups, population, boundaries) again
 """
 import argparse
 import tempfile
@@ -26,10 +26,15 @@ def main():
 
     existing = {row[0] for row in con.execute(
         "SELECT table_name FROM information_schema.tables WHERE table_schema = 'ref'").fetchall()}
-    for name, layer in ONS_LOOKUPS.items():
+    # Reference tables: area lookups, population and map boundaries
+    reference = {name: (lambda layer=layer: extract.ons_table(layer))
+                 for name, layer in ONS_LOOKUPS.items()}
+    reference["population"] = extract.population
+    reference["boundaries"] = extract.boundaries
+    for name, download in reference.items():
         if args.refresh_lookups or name not in existing:
-            print(f"Downloading ONS lookup {name}")
-            load.load_lookup(con, name, extract.ons_table(layer))
+            print(f"Downloading reference table {name}")
+            load.load_lookup(con, name, download())
 
     print("Reading the latest police archive")
     archive = extract.open_archive("latest")

@@ -191,7 +191,10 @@ with trend_tab:
                                          .strftime("%b")), title=None,
                       axis=alt.Axis(labelAngle=0, orient="top")),
             y=alt.Y("year:O", title=None),
-            color=alt.Color("crimes:Q", title="Crimes", scale=alt.Scale(scheme="oranges")),
+            color=alt.Color("crimes:Q", title="Crimes", scale=alt.Scale(scheme="oranges"),
+                            # shorter than the chart, leaving room for the legend's title
+                            legend=alt.Legend(
+                                gradientLength=max(60, 50 * season["year"].nunique() - 70))),
             tooltip=["month", "year", alt.Tooltip("crimes:Q", format=",")],
         ).properties(height=50 * season["year"].nunique()),
         width="stretch")
@@ -320,8 +323,12 @@ with map_tab:
 # ---- Outcomes: the latest outcome of each crime, then how outcomes change by month ----
 with outcomes_tab:
     st.subheader("Latest outcomes")
-    st.bar_chart(outcomes.head(8).set_index("outcome")["crimes"], horizontal=True,
-                 x_label="Crimes", sort="-crimes")
+    st.altair_chart(
+        alt.Chart(outcomes.head(8)).mark_bar(color="#83c9ff").encode(
+            y=alt.Y("outcome:N", sort="-x", title=None, axis=alt.Axis(labelLimit=320)),
+            x=alt.X("crimes:Q", title="Crimes"),
+            tooltip=["outcome", alt.Tooltip("crimes:Q", format=",")]),
+        width="stretch")
 
     over_time = query(f"""
         SELECT month, outcome_group, sum(crimes)::BIGINT AS crimes FROM outcomes_by_month

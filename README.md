@@ -4,9 +4,7 @@ An ELT pipeline that loads every street-level crime recorded in England and Wale
 
 [![Refresh crime data](https://github.com/aneeqkakroo/CrimeGrid/actions/workflows/refresh-data.yml/badge.svg)](https://github.com/aneeqkakroo/CrimeGrid/actions/workflows/refresh-data.yml)
 
-<!-- App link goes here once the Streamlit app is live:
-**[Open the app →](APP-LINK)**
--->
+**[Open the app →](https://crimegrid-uk.streamlit.app/)**
 
 ![Screenshot of the app](charts/app.png)
 
